@@ -31,4 +31,12 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'duitku' => [
+        'sandbox' => env('DUITKU_SANDBOX', true),
+        'merchant_code' => env('DUITKU_MERCHANT_CODE', 'DS38918'),
+        'api_key' => env('DUITKU_API_KEY', '91999e6bd9ab21caeb3d8d1429d468b3'),
+        'return_url' => env('DUITKU_RETURN_URL', 'https://sterida.my.id/raka'),
+        'callback_url' => env('DUITKU_CALLBACK_URL', 'https://sterida.my.id/raka/callback.php'),
+    ],
+
 ];

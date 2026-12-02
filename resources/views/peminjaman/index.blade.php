@@ -29,15 +29,23 @@
         <span class="text-[11px] uppercase tracking-[0.18em] text-[#D95D24] font-bold">Transaksi Laboratorium</span>
         <h1 class="text-2xl font-extrabold text-[#111A16] tracking-tight mt-0.5">Peminjaman & Pengembalian</h1>
     </div>
-    @if(! $isStaff)
-    <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E6E2D8] text-xs font-bold">
-        <span class="text-[#78756E]">Kuota Pinjam Aktif Anda:</span>
-        <span class="{{ $pinjamAktif >= $batasPinjam ? 'text-rose-600' : 'text-[#D95D24]' }}">{{ $pinjamAktif }} / {{ $batasPinjam }}</span>
-        @if($user->hasRfid())
-            <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800">RFID Aktif</span>
+    <div class="flex flex-wrap items-center gap-2">
+        @if(session('struk_id'))
+            <a href="{{ route('peminjaman.struk', session('struk_id')) }}" target="_blank"
+               class="px-4 py-2 rounded-full bg-[#111A16] hover:bg-[#23322B] text-white text-xs font-bold transition">
+                🖨️ Cetak Struk Terakhir
+            </a>
+        @endif
+        @if(! $isStaff)
+        <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white border border-[#E6E2D8] text-xs font-bold">
+            <span class="text-[#78756E]">Kuota Pinjam Aktif Anda:</span>
+            <span class="{{ $pinjamAktif >= $batasPinjam ? 'text-rose-600' : 'text-[#D95D24]' }}">{{ $pinjamAktif }} / {{ $batasPinjam }}</span>
+            @if($user->hasRfid())
+                <span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800">RFID Aktif</span>
+            @endif
+        </div>
         @endif
     </div>
-    @endif
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start" x-data="{ statusFilter: 'semua' }">
@@ -426,7 +434,7 @@
                 </div>
 
                 @if($isStaff)
-                <div class="shrink-0">
+                <div class="shrink-0 flex flex-wrap items-center gap-2">
                     @if($p->status === 'menunggu')
                         <div x-show="!rejecting" class="flex items-center gap-2">
                             <form action="{{ route('peminjaman.setujui', $p->id_peminjaman) }}" method="POST">
@@ -453,9 +461,25 @@
                             </select>
                             <button class="bg-[#111A16] hover:bg-[#23322B] text-white text-xs px-3.5 py-1.5 rounded-full font-bold transition">Terima</button>
                         </form>
+                        <a href="{{ route('peminjaman.struk', $p->id_peminjaman) }}" target="_blank"
+                           class="text-xs px-3 py-1.5 rounded-full bg-white hover:bg-[#111A16] hover:text-white border border-[#E6E2D8] font-bold transition">
+                            🖨️ Struk
+                        </a>
+                    @elseif($p->status === 'dikembalikan')
+                        <a href="{{ route('peminjaman.struk', $p->id_peminjaman) }}" target="_blank"
+                           class="text-xs px-3.5 py-1.5 rounded-full bg-white hover:bg-[#111A16] hover:text-white border border-[#E6E2D8] font-bold transition">
+                            🖨️ Struk Selesai
+                        </a>
                     @else
-                        <span class="text-xs font-semibold text-[#78756E] px-3 py-1 rounded-full bg-white border border-[#E6E2D8]">Selesai</span>
+                        <span class="text-xs font-semibold text-[#78756E] px-3 py-1 rounded-full bg-white border border-[#E6E2D8]">Ditolak</span>
                     @endif
+                </div>
+                @elseif(in_array($p->status, ['disetujui', 'dikembalikan']))
+                <div class="shrink-0">
+                    <a href="{{ route('peminjaman.struk', $p->id_peminjaman) }}" target="_blank"
+                       class="text-xs px-3.5 py-1.5 rounded-full bg-white hover:bg-[#111A16] hover:text-white border border-[#E6E2D8] font-bold transition">
+                        {{ $p->status === 'dikembalikan' ? '🖨️ Struk Selesai' : '🖨️ Struk Pinjam' }}
+                    </a>
                 </div>
                 @endif
             </div>

@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Alat;
 use App\Models\Kategori;
+use App\Models\PembayaranDenda;
 use App\Models\Peminjaman;
+use App\Models\Pengembalian;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
@@ -327,5 +329,136 @@ class AppFlowTest extends TestCase
         // Delete all requires exact confirmation 'HAPUS'
         $this->post('/laporan/delete-all', ['konfirmasi' => 'SALAH'])
             ->assertSessionHasErrors('konfirmasi');
+    }
+
+    public function test_petugas_approve_reject_and_return_with_fine_and_struk()
+    {
+        $petugas = User::where('username', 'petugas1')->firstOrFail();
+        $siswa = User::where('username', 'siswa2')->firstOrFail();
+        $alat = Alat::where('kode_alat', 'ALT-001')->firstOrFail();
+        $stokAwal = $alat->stok;
+
+        // 1. Submit loan 1 & reject it
+        $this->actingAs($petugas)->post('/peminjaman/ajukan', [
+            'id_user' => $siswa->id_user,
+            'id_alat' => $alat->id_alat,
+            'jumlah' => 1,
+            'tgl_pinjam' => '2026-11-20',
+            'tgl_kembali_rencana' => '2026-11-22',
+        ])->assertSessionHas('success');
+
+        $loanReject = Peminjaman::where('id_user', $siswa->id_user)->latest('id_peminjaman')->firstOrFail();
+        $this->actingAs($petugas)->post("/peminjaman/{$loanReject->id_peminjaman}/tolak", [
+            'catatan' => 'Uji tolak',
+        ])->assertSessionHas('success');
+        $this->assertEquals('ditolak', $loanReject->fresh()->status);
+
+        // 2. Submit loan 2 & approve it
+        $this->actingAs($petugas)->post('/peminjaman/ajukan', [
+            'id_user' => $siswa->id_user,
+            'id_alat' => $alat->id_alat,
+            'jumlah' => 1,
+            'tgl_pinjam' => '2026-11-20',
+            'tgl_kembali_rencana' => '2026-11-22',
+        ])->assertSessionHas('success');
+
+        $loanApprove = Peminjaman::where('id_user', $siswa->id_user)->latest('id_peminjaman')->firstOrFail();
+        $this->actingAs($petugas)->post("/peminjaman/{$loanApprove->id_peminjaman}/setujui")
+            ->assertSessionHas('success');
+        $this->assertEquals('disetujui', $loanApprove->fresh()->status);
+        $this->assertEquals($stokAwal - 1, $alat->fresh()->stok);
+
+        // Initial Struk (approved, not yet returned -> no SELESAI MEMINJAM stamp)
+        $this->actingAs($petugas)->get("/peminjaman/{$loanApprove->id_peminjaman}/struk")
+            ->assertStatus(200)
+            ->assertSee('STRUK PEMINJAMAN ALAT')
+            ->assertDontSee('SELESAI MEMINJAM');
+
+        // Return 2 days late -> redirects to pembayaran-denda, loan still disetujui
+        $returnRes = $this->actingAs($petugas)->post("/peminjaman/{$loanApprove->id_peminjaman}/kembalikan", [
+            'tgl_kembali' => '2026-11-24',
+            'kondisi_kembali' => 'baik',
+        ]);
+        $returnRes->assertRedirect();
+        $this->assertStringContainsString('/pembayaran-denda', $returnRes->headers->get('Location'));
+        $this->assertEquals('disetujui', $loanApprove->fresh()->status);
+
+        // Pay fine via Tunai -> finalizes return & redirects to Struk with SELESAI MEMINJAM stamp
+        $this->actingAs($petugas)->post("/peminjaman/{$loanApprove->id_peminjaman}/bayar-denda", [
+            'metode' => 'tunai',
+            'tgl_kembali' => '2026-11-24',
+            'kondisi_kembali' => 'baik',
+        ])->assertRedirect("/peminjaman/{$loanApprove->id_peminjaman}/struk");
+
+        $this->assertEquals('dikembalikan', $loanApprove->fresh()->status);
+        $this->assertEquals($stokAwal, $alat->fresh()->stok);
+
+        $this->actingAs($petugas)->get("/peminjaman/{$loanApprove->id_peminjaman}/struk")
+            ->assertStatus(200)
+            ->assertSee('STRUK PENGEMBALIAN ALAT')
+            ->assertSee('SELESAI MEMINJAM');
+
+        $pengembalian = Pengembalian::where('id_peminjaman', $loanApprove->id_peminjaman)->firstOrFail();
+        $this->assertEquals(2, $pengembalian->hari_terlambat);
+        $this->assertEquals(4000.00, (float) $pengembalian->denda);
+        $this->assertEquals('tunai', $pengembalian->metode_pembayaran);
+
+        // Cleanup test records
+        $pengembalian->delete();
+        $loanApprove->delete();
+        $loanReject->delete();
+    }
+
+    public function test_duitku_callback_signature_and_completion()
+    {
+        $petugas = User::where('username', 'petugas1')->firstOrFail();
+        $siswa = User::where('username', 'siswa2')->firstOrFail();
+        $alat = Alat::where('kode_alat', 'ALT-001')->firstOrFail();
+
+        $this->actingAs($petugas)->post('/peminjaman/ajukan', [
+            'id_user' => $siswa->id_user,
+            'id_alat' => $alat->id_alat,
+            'jumlah' => 1,
+            'tgl_pinjam' => '2026-11-20',
+            'tgl_kembali_rencana' => '2026-11-22',
+        ])->assertSessionHas('success');
+
+        $loan = Peminjaman::where('id_user', $siswa->id_user)->latest('id_peminjaman')->firstOrFail();
+        $this->actingAs($petugas)->post("/peminjaman/{$loan->id_peminjaman}/setujui")->assertSessionHas('success');
+
+        $orderId = 'DENDA-' . $loan->id_peminjaman . '-TESTCB';
+        $trx = PembayaranDenda::create([
+            'id_peminjaman' => $loan->id_peminjaman,
+            'id_petugas' => $petugas->id_user,
+            'merchant_order_id' => $orderId,
+            'metode' => 'qris',
+            'duitku_method' => 'NQ',
+            'jumlah_denda' => 4000,
+            'tgl_kembali' => '2026-11-24',
+            'kondisi_kembali' => 'baik',
+            'status' => 'pending',
+        ]);
+
+        $merchantCode = config('services.duitku.merchant_code');
+        $apiKey = config('services.duitku.api_key');
+        $amount = '4000';
+        $sig = md5($merchantCode . $amount . $orderId . $apiKey);
+
+        $this->post('/duitku/callback', [
+            'merchantCode' => $merchantCode,
+            'amount' => $amount,
+            'merchantOrderId' => $orderId,
+            'resultCode' => '00',
+            'reference' => 'DUITKU-REF-999',
+            'signature' => $sig,
+        ])->assertStatus(200);
+
+        $this->assertEquals('paid', $trx->fresh()->status);
+        $this->assertEquals('dikembalikan', $loan->fresh()->status);
+
+        // Cleanup
+        Pengembalian::where('id_peminjaman', $loan->id_peminjaman)->delete();
+        $trx->delete();
+        $loan->delete();
     }
 }

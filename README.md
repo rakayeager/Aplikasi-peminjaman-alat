@@ -10,6 +10,7 @@ Sistem informasi peminjaman dan inventaris alat praktik Laboratorium Rekayasa Pe
 - **Database**: MySQL / MariaDB (`db_peminjaman_alat`)
 - **Frontend**: Blade Templates, Tailwind CSS (CDN), Alpine.js (CDN)
 - **Barcode Generator**: JsBarcode (`CODE128`)
+- **Payment Gateway (Simulasi)**: Duitku Sandbox API v2 (`Tunai`, `Transfer VA`, `QRIS`)
 
 ---
 
@@ -37,7 +38,11 @@ Pada halaman `/login`, tersedia tombol isi cepat untuk akun demo berikut:
 2. **Peminjaman & Pengembalian (`/peminjaman`)**
    - Wajib memilih siswa peminjam (dilengkapi fitur **Cari Siswa / Scan RFID**).
    - **Cari / Scan Barcode Alat** mendukung barcode umum maupun barcode unik per unit (misal `ALT-001-U02` akan mendeteksi **Laptop Praktik — Unit #2** dan mencegah peminjaman ganda pada unit yang sama).
-   - Persetujuan (`Setujui`), penolakan dengan alasan (`Tolak`), dan pengembalian (`Terima` dengan pilihan tanggal kembali & kondisi alat serta perhitungan denda keterlambatan otomatis `Rp 2.000 / hari / unit`).
+   - Persetujuan (`Setujui`), penolakan dengan alasan (`Tolak`), dan pengembalian (`Terima`) dengan perhitungan denda keterlambatan otomatis `Rp 2.000 / hari / unit`.
+   - **Pembayaran Denda (`Tunai`, `Transfer VA`, `QRIS`) via Duitku Sandbox**: jika terdapat denda, sistem menahan pengembalian dan membuka halaman checkout `/peminjaman/{id}/pembayaran-denda`. Setelah pembayaran lunas (atau simulasi lunas sandbox), barang resmi diterima (`dikembalikan`).
+   - **Cetak Struk (`/peminjaman/{id}/struk`)**:
+     - *Struk Awal (`disetujui`)*: bertajuk **STRUK PEMINJAMAN ALAT** tanpa stempel selesai.
+     - *Struk Pengembalian (`dikembalikan`)*: bertajuk **STRUK PENGEMBALIAN ALAT**, memuat detail denda, metode/referensi pembayaran, serta **stempel `SELESAI MEMINJAM`**.
 3. **Katalog & Inventaris (`/inventaris`)**
    - Pencarian & filter kategori alat.
    - Tambah & Edit alat (termasuk unggah/ganti/hapus **gambar alat** dan **barcode**).
@@ -74,7 +79,7 @@ Pada halaman `/login`, tersedia tombol isi cepat untuk akun demo berikut:
 
 | Kategori | Nama Objek | Keterangan |
 | :--- | :--- | :--- |
-| **Tabel Utama (6)** | `users`, `kategori`, `alat`, `peminjaman`, `pengembalian`, `log_aktivitas` | Ditambah tabel `migrations` bawaan Laravel |
+| **Tabel Utama (7)** | `users`, `kategori`, `alat`, `peminjaman`, `pengembalian`, `pembayaran_denda`, `log_aktivitas` | Ditambah tabel `migrations` bawaan Laravel |
 | **View (2)** | `v_inventaris_alat`, `v_laporan_peminjaman` | Ringkasan stok/aset real-time & laporan gabungan peminjaman |
 | **Stored Function (2)** | `fn_hitung_denda`, `fn_pinjam_aktif` | Hitung denda keterlambatan (`hari * jumlah * 2000`) & hitung transaksi aktif user |
 | **Stored Procedure (4)** | `sp_ajukan_peminjaman`, `sp_setujui_peminjaman`, `sp_tolak_peminjaman`, `sp_proses_pengembalian` | Transaksi pengajuan (validasi kuota 3/5), persetujuan (potong stok atomik), penolakan, dan pengembalian |
@@ -87,8 +92,9 @@ Pada halaman `/login`, tersedia tombol isi cepat untuk akun demo berikut:
 - `routes/web.php` — Definisi seluruh rute aplikasi dengan middleware `guest`, `auth`, dan `role`
 - `app/Http/Middleware/RoleMiddleware.php` — Pembatasan hak akses berdasarkan role (`admin`, `petugas`, `peminjam`)
 - `app/Http/Controllers/` — `AuthController`, `DashboardController`, `AlatController`, `KategoriController`, `PeminjamanController`, `LaporanController`, `UserController`
-- `app/Models/` — `User`, `Kategori`, `Alat`, `Peminjaman`, `Pengembalian`, `LogAktivitas`
-- `resources/views/` — `layouts/app.blade.php`, `auth/login.blade.php`, `dashboard.blade.php`, `alat/index.blade.php`, `alat/label.blade.php`, `peminjaman/index.blade.php`, `laporan/index.blade.php`, `users/index.blade.php`
+- `app/Services/DuitkuService.php` — Integrasi Duitku Sandbox v2 (buat tagihan VA/QRIS, cek status transaksi, & verifikasi signature callback)
+- `app/Models/` — `User`, `Kategori`, `Alat`, `Peminjaman`, `Pengembalian`, `PembayaranDenda`, `LogAktivitas`
+- `resources/views/` — `layouts/app.blade.php`, `auth/login.blade.php`, `dashboard.blade.php`, `alat/index.blade.php`, `alat/label.blade.php`, `peminjaman/index.blade.php`, `peminjaman/pembayaran-denda.blade.php`, `peminjaman/struk.blade.php`, `laporan/index.blade.php`, `users/index.blade.php`
 - `database/migrations/` & `database/seeders/DatabaseSeeder.php` — Skema tabel, view, function, trigger, stored procedure, dan data awal
 - `tests/Feature/AppFlowTest.php` — Pengujian fitur otomatis untuk seluruh role
 
@@ -105,6 +111,12 @@ Pada halaman `/login`, tersedia tombol isi cepat untuk akun demo berikut:
    DB_DATABASE=db_peminjaman_alat
    DB_USERNAME=root
    DB_PASSWORD=
+
+   DUITKU_SANDBOX=true
+   DUITKU_MERCHANT_CODE=DS38918
+   DUITKU_API_KEY=91999e6bd9ab21caeb3d8d1429d468b3
+   DUITKU_RETURN_URL=https://sterida.my.id/raka
+   DUITKU_CALLBACK_URL=https://sterida.my.id/raka/callback.php
    ```
 3. **Install dependensi & generate key** *(jika kloning baru)*:
    ```bash
@@ -131,7 +143,7 @@ Pada halaman `/login`, tersedia tombol isi cepat untuk akun demo berikut:
 4. **Cetak Label Barcode Unik**: Login sebagai `admin` -> buka **Cetak Label** -> pilih **Sesuai Jumlah Stok** -> setiap unit memiliki barcode unik (`ALT-001-U01`, `ALT-001-U02`, dst.).
 5. **Keranjang Siswa & Batas Kuota**: Login sebagai `siswa1` -> klik **+ Masukkan Keranjang** pada beberapa alat -> perhatikan animasi ikon keranjang terbang ke navbar -> buka ikon keranjang -> kirim semua pengajuan sekaligus.
 6. **RFID Siswa (Kuota 5 & Login RFID)**: Login sebagai `admin` -> buka **Pengguna** -> isi UID RFID pada salah satu siswa -> logout dan coba login di tab **Tap Kartu RFID** -> kuota pinjam siswa menjadi `5`.
-7. **Persetujuan & Denda Pengembalian**: Login sebagai `petugas1` -> setujui pengajuan -> klik **Terima** dengan tanggal kembali melewati tanggal rencana -> sistem menghitung hari keterlambatan & denda otomatis (`Rp 2.000 / hari / unit`) dan mengembalikan stok alat.
+7. **Persetujuan, Pembayaran Denda (Duitku Sandbox), & Cetak Struk**: Login sebagai `petugas1` -> setujui pengajuan -> cek tombol **🖨️ Struk** (struk awal tanpa stempel) -> klik **Terima** dengan tanggal kembali melewati tanggal rencana -> pilih metode pembayaran (**Tunai**, **Transfer VA**, atau **QRIS** Duitku Sandbox) -> selesaikan pembayaran -> sistem menerima pengembalian, mengembalikan stok, dan menampilkan **Struk Pengembalian** berstempel **SELESAI MEMINJAM**.
 8. **Laporan, Print PDF, & Backup SQL**: Login sebagai `admin` -> buka **Laporan** -> filter tanggal -> uji **Print / Simpan PDF** dan **Download SQL**.
 9. **Pengujian Otomatis (PHPUnit)**:
    ```bash

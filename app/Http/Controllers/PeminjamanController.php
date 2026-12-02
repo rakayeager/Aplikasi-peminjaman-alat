@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PembayaranDenda;
 use App\Models\Peminjaman;
+use App\Models\Pengembalian;
 use App\Models\User;
+use App\Services\DuitkuService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -308,7 +311,7 @@ class PeminjamanController extends Controller
         return back()->with('success', 'Pengajuan peminjaman telah ditolak.');
     }
 
-    // Petugas/Admin memproses pengembalian -> CALL sp_proses_pengembalian
+    // Petugas/Admin memproses pengembalian -> Cek denda dulu sebelum benar-benar diterima
     public function kembalikan(Request $request, $id)
     {
         $request->validate([
@@ -316,23 +319,287 @@ class PeminjamanController extends Controller
             'kondisi_kembali' => 'required|in:baik,rusak ringan,rusak berat',
         ]);
 
+        $peminjaman = Peminjaman::findOrFail($id);
+        if ($peminjaman->status !== 'disetujui') {
+            return back()->with('error', 'GAGAL: Peminjaman tidak dalam status disetujui.');
+        }
+
+        $denda = (float) DB::select("SELECT fn_hitung_denda(?, ?, ?) AS denda", [
+            $peminjaman->tgl_kembali_rencana,
+            $request->tgl_kembali,
+            $peminjaman->jumlah,
+        ])[0]->denda;
+
+        // Jika ada denda, arahkan ke halaman pilih metode pembayaran (Tunai / Transfer / QRIS)
+        if ($denda > 0) {
+            return redirect()->route('peminjaman.pembayaranDenda', [
+                'id' => $id,
+                'tgl_kembali' => $request->tgl_kembali,
+                'kondisi_kembali' => $request->kondisi_kembali,
+            ]);
+        }
+
         try {
-            $res = DB::select("CALL sp_proses_pengembalian(?, ?, ?, ?)", [
-                $id,
+            $res = $this->finalizePengembalian(
+                $peminjaman,
                 Auth::id(),
                 $request->tgl_kembali,
                 $request->kondisi_kembali,
-            ]);
+                null,
+                null,
+                'bebas_denda'
+            );
 
             if (isset($res[0]->denda)) {
-                $denda = number_format($res[0]->denda, 0, ',', '.');
-                $hari = $res[0]->hari_terlambat;
-                return back()->with('success', "Alat dikembalikan! Terlambat: {$hari} hari | Denda: Rp {$denda}");
+                return back()
+                    ->with('success', 'Alat dikembalikan tepat waktu (bebas denda)! Silakan cetak struk pengembalian.')
+                    ->with('struk_id', $peminjaman->id_peminjaman);
             }
 
             return back()->with('error', $res[0]->hasil ?? 'Gagal memproses pengembalian.');
         } catch (\Exception $e) {
             return back()->with('error', 'Gagal memproses pengembalian: ' . $e->getMessage());
         }
+    }
+
+    public function pembayaranDenda(Request $request, $id)
+    {
+        $peminjaman = Peminjaman::with(['user', 'alat.kategori'])->findOrFail($id);
+        if ($peminjaman->status !== 'disetujui') {
+            return redirect()->route('peminjaman.index')->with('error', 'Peminjaman ini tidak dalam status disetujui.');
+        }
+
+        $tglKembali = $request->query('tgl_kembali', date('Y-m-d'));
+        $kondisiKembali = $request->query('kondisi_kembali', 'baik');
+
+        $hariTerlambat = max(0, (int) ((strtotime($tglKembali) - strtotime($peminjaman->tgl_kembali_rencana)) / 86400));
+        $denda = (float) DB::select("SELECT fn_hitung_denda(?, ?, ?) AS denda", [
+            $peminjaman->tgl_kembali_rencana,
+            $tglKembali,
+            $peminjaman->jumlah,
+        ])[0]->denda;
+
+        if ($denda <= 0) {
+            return redirect()->route('peminjaman.index')->with('error', 'Transaksi ini tidak memiliki denda.');
+        }
+
+        $pendingTrx = PembayaranDenda::where('id_peminjaman', $id)
+            ->where('status', 'pending')
+            ->latest('id_pembayaran')
+            ->first();
+
+        return view('peminjaman.pembayaran-denda', compact(
+            'peminjaman', 'tglKembali', 'kondisiKembali', 'hariTerlambat', 'denda', 'pendingTrx'
+        ));
+    }
+
+    public function bayarDenda(Request $request, $id, DuitkuService $duitku)
+    {
+        $request->validate([
+            'metode' => 'required|in:tunai,transfer,qris',
+            'duitku_method' => 'nullable|string|max:10',
+            'tgl_kembali' => 'required|date',
+            'kondisi_kembali' => 'required|in:baik,rusak ringan,rusak berat',
+        ]);
+
+        $peminjaman = Peminjaman::with(['user', 'alat'])->findOrFail($id);
+        if ($peminjaman->status !== 'disetujui') {
+            return redirect()->route('peminjaman.index')->with('error', 'Peminjaman sudah diproses sebelumnya.');
+        }
+
+        $denda = (float) DB::select("SELECT fn_hitung_denda(?, ?, ?) AS denda", [
+            $peminjaman->tgl_kembali_rencana,
+            $request->tgl_kembali,
+            $peminjaman->jumlah,
+        ])[0]->denda;
+
+        // 1. Pembayaran Tunai -> langsung selesai & cetak struk
+        if ($request->metode === 'tunai') {
+            $ref = 'TUNAI-' . $id . '-' . time();
+            $this->finalizePengembalian(
+                $peminjaman,
+                Auth::id(),
+                $request->tgl_kembali,
+                $request->kondisi_kembali,
+                'tunai',
+                $ref,
+                'lunas'
+            );
+
+            return redirect()->route('peminjaman.struk', $id)
+                ->with('success', 'Pembayaran denda tunai berhasil & pengembalian diterima!');
+        }
+
+        // 2. Pembayaran Transfer VA / QRIS via Duitku Sandbox
+        $duitkuMethod = $request->duitku_method ?: ($request->metode === 'qris' ? 'NQ' : 'BC');
+        $merchantOrderId = 'DENDA-' . $id . '-' . time();
+
+        $duitkuRes = $duitku->createTransaction([
+            'merchant_order_id' => $merchantOrderId,
+            'amount' => (int) $denda,
+            'duitku_method' => $duitkuMethod,
+            'product_details' => 'Denda Keterlambatan ' . ($peminjaman->alat->nama_alat ?? 'Alat Lab'),
+            'id_peminjaman' => $peminjaman->id_peminjaman,
+            'customer_name' => $peminjaman->user->nama_lengkap ?? 'Siswa',
+            'phone' => $peminjaman->user->no_telp ?? '081234567890',
+        ]);
+
+        PembayaranDenda::create([
+            'id_peminjaman' => $peminjaman->id_peminjaman,
+            'id_petugas' => Auth::id(),
+            'merchant_order_id' => $merchantOrderId,
+            'reference' => $duitkuRes['reference'] ?? null,
+            'metode' => $request->metode,
+            'duitku_method' => $duitkuMethod,
+            'jumlah_denda' => $denda,
+            'tgl_kembali' => $request->tgl_kembali,
+            'kondisi_kembali' => $request->kondisi_kembali,
+            'payment_url' => $duitkuRes['payment_url'] ?? null,
+            'va_number' => $duitkuRes['va_number'] ?? null,
+            'qr_string' => $duitkuRes['qr_string'] ?? null,
+            'status' => 'pending',
+        ]);
+
+        $redirectParams = [
+            'id' => $id,
+            'tgl_kembali' => $request->tgl_kembali,
+            'kondisi_kembali' => $request->kondisi_kembali,
+        ];
+
+        if ($duitkuRes['ok']) {
+            return redirect()->route('peminjaman.pembayaranDenda', $redirectParams)
+                ->with('success', 'Tagihan Duitku Sandbox berhasil dibuat! Silakan selesaikan pembayaran lalu klik Konfirmasi Lunas.');
+        }
+
+        return redirect()->route('peminjaman.pembayaranDenda', $redirectParams)
+            ->with('error', 'Info Duitku Sandbox: ' . ($duitkuRes['message'] ?? 'Tidak terhubung') . ' — Anda tetap dapat menggunakan tombol Simulasi Lunas Sandbox di bawah.');
+    }
+
+    public function konfirmasiDenda(Request $request, $id, DuitkuService $duitku)
+    {
+        $trx = PembayaranDenda::where('id_peminjaman', $id)
+            ->where('id_pembayaran', $request->id_pembayaran)
+            ->firstOrFail();
+
+        $peminjaman = Peminjaman::findOrFail($id);
+        if ($peminjaman->status === 'dikembalikan') {
+            return redirect()->route('peminjaman.struk', $id);
+        }
+
+        $isSimulasi = $request->boolean('simulasi_lunas');
+        $paid = $isSimulasi;
+
+        if (! $isSimulasi) {
+            $statusRes = $duitku->checkTransactionStatus($trx->merchant_order_id);
+            $paid = $statusRes['ok'] && ($statusRes['status_code'] === '00');
+            if (! $paid) {
+                return back()->with('error', 'Status di Duitku Sandbox belum lunas (' . ($statusRes['status_message'] ?: 'Pending') . '). Jika menguji di localhost, gunakan tombol Simulasi Bayar Lunas.');
+            }
+        }
+
+        if ($paid) {
+            $trx->update(['status' => 'paid']);
+            $this->finalizePengembalian(
+                $peminjaman,
+                Auth::id(),
+                $trx->tgl_kembali,
+                $trx->kondisi_kembali,
+                $trx->metode,
+                $trx->reference ?: $trx->merchant_order_id,
+                'lunas'
+            );
+
+            return redirect()->route('peminjaman.struk', $id)
+                ->with('success', 'Pembayaran denda berhasil dikonfirmasi & pengembalian alat diterima!');
+        }
+
+        return back()->with('error', 'Gagal mengonfirmasi pembayaran.');
+    }
+
+    public function duitkuCallback(Request $request, DuitkuService $duitku)
+    {
+        $merchantCode = (string) $request->input('merchantCode', '');
+        $amount = (string) $request->input('amount', '');
+        $merchantOrderId = (string) $request->input('merchantOrderId', '');
+        $resultCode = (string) $request->input('resultCode', '');
+        $signature = (string) $request->input('signature', '');
+        $reference = (string) $request->input('reference', '');
+
+        if (! $duitku->verifyCallbackSignature($merchantCode, $amount, $merchantOrderId, $signature)) {
+            return response()->json(['message' => 'Invalid signature'], 403);
+        }
+
+        $trx = PembayaranDenda::where('merchant_order_id', $merchantOrderId)->first();
+        if (! $trx) {
+            return response()->json(['message' => 'Order not found'], 404);
+        }
+
+        if ($resultCode === '00' && $trx->status !== 'paid') {
+            $trx->update([
+                'status' => 'paid',
+                'reference' => $reference ?: $trx->reference,
+            ]);
+
+            $peminjaman = Peminjaman::find($trx->id_peminjaman);
+            if ($peminjaman && $peminjaman->status === 'disetujui') {
+                $this->finalizePengembalian(
+                    $peminjaman,
+                    $trx->id_petugas,
+                    $trx->tgl_kembali,
+                    $trx->kondisi_kembali,
+                    $trx->metode,
+                    $trx->reference ?: $trx->merchant_order_id,
+                    'lunas'
+                );
+            }
+        } elseif ($resultCode !== '00') {
+            $trx->update(['status' => 'failed']);
+        }
+
+        return response()->json(['status' => 'OK']);
+    }
+
+    public function struk($id)
+    {
+        $peminjaman = Peminjaman::with(['user', 'petugas', 'alat.kategori', 'pengembalian.petugas'])
+            ->findOrFail($id);
+
+        $user = Auth::user();
+        if ($user->role === 'peminjam' && $peminjaman->id_user !== $user->id_user) {
+            return redirect()->route('peminjaman.index')->with('error', 'Anda tidak memiliki akses ke struk transaksi ini.');
+        }
+
+        if (! in_array($peminjaman->status, ['disetujui', 'dikembalikan'], true)) {
+            return redirect()->route('peminjaman.index')->with('error', 'Struk hanya tersedia untuk peminjaman yang sudah disetujui atau dikembalikan.');
+        }
+
+        return view('peminjaman.struk', compact('peminjaman'));
+    }
+
+    private function finalizePengembalian(
+        Peminjaman $peminjaman,
+        int $idPetugas,
+        string $tglKembali,
+        string $kondisiKembali,
+        ?string $metodePembayaran,
+        ?string $referensi,
+        string $statusPembayaran
+    ) {
+        $res = DB::select("CALL sp_proses_pengembalian(?, ?, ?, ?)", [
+            $peminjaman->id_peminjaman,
+            $idPetugas,
+            $tglKembali,
+            $kondisiKembali,
+        ]);
+
+        if (isset($res[0]->denda)) {
+            Pengembalian::where('id_peminjaman', $peminjaman->id_peminjaman)->update([
+                'metode_pembayaran' => $metodePembayaran,
+                'status_pembayaran' => $statusPembayaran,
+                'referensi_pembayaran' => $referensi,
+            ]);
+        }
+
+        return $res;
     }
 }

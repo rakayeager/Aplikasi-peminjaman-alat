@@ -16,12 +16,14 @@ Route::middleware('guest')->group(function () {
 });
 
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth')->name('logout');
+Route::post('/duitku/callback', [PeminjamanController::class, 'duitkuCallback'])->name('duitku.callback');
 
 Route::middleware('auth')->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
-    // Peminjaman (dapat diakses semua role untuk melihat & mengajukan)
+    // Peminjaman (dapat diakses semua role untuk melihat, mengajukan, & cetak struk)
     Route::get('/peminjaman', [PeminjamanController::class, 'index'])->name('peminjaman.index');
+    Route::get('/peminjaman/{id}/struk', [PeminjamanController::class, 'struk'])->name('peminjaman.struk');
     Route::post('/peminjaman/ajukan', [PeminjamanController::class, 'ajukan'])->name('peminjaman.ajukan');
     Route::post('/peminjaman/ajukan-keranjang', [PeminjamanController::class, 'ajukanKeranjang'])->name('peminjaman.ajukanKeranjang');
 
@@ -37,6 +39,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/peminjaman/{id}/setujui', [PeminjamanController::class, 'setujui'])->name('peminjaman.setujui');
         Route::post('/peminjaman/{id}/tolak', [PeminjamanController::class, 'tolak'])->name('peminjaman.tolak');
         Route::post('/peminjaman/{id}/kembalikan', [PeminjamanController::class, 'kembalikan'])->name('peminjaman.kembalikan');
+        Route::get('/peminjaman/{id}/pembayaran-denda', [PeminjamanController::class, 'pembayaranDenda'])->name('peminjaman.pembayaranDenda');
+        Route::post('/peminjaman/{id}/bayar-denda', [PeminjamanController::class, 'bayarDenda'])->name('peminjaman.bayarDenda');
+        Route::post('/peminjaman/{id}/konfirmasi-denda', [PeminjamanController::class, 'konfirmasiDenda'])->name('peminjaman.konfirmasiDenda');
 
         Route::post('/inventaris', [AlatController::class, 'store'])->name('alat.store');
         Route::put('/inventaris/{id}', [AlatController::class, 'update'])->name('alat.update');
