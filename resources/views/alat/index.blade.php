@@ -184,9 +184,9 @@
                 </div>
             </div>
             @elseif(Auth::user()->role === 'peminjam')
-            <!-- Siswa Quick Cart Action -->
+            <!-- Siswa Quick Cart Action with Fly-to-Cart Animation -->
             <div class="px-4 pb-4 pt-2 border-t border-[#F2F0EA]">
-                <form action="{{ route('keranjang.tambah') }}" method="POST">
+                <form action="{{ route('keranjang.tambah') }}" method="POST" onsubmit="return handleAddToCart(event, this)">
                     @csrf
                     <input type="hidden" name="id_alat" value="{{ $inv->id_alat }}">
                     <input type="hidden" name="jumlah" value="1">
@@ -392,5 +392,119 @@
         </div>
     </div>
     @endif
+
+    <!-- Toast Notifikasi Keranjang -->
+    <div id="cart-toast" class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold flex items-center gap-2.5 transition-all duration-300"></div>
 </div>
+
+@if(Auth::user()->role === 'peminjam')
+<script>
+    function showCartToast(message, isError = false) {
+        const toast = document.getElementById('cart-toast');
+        if (!toast) return;
+
+        toast.className = 'fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold flex items-center gap-2.5 transition-all duration-300 ' +
+            (isError
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900');
+
+        toast.innerHTML = (isError
+            ? '<span class="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-[10px] shrink-0">!</span>'
+            : '<span class="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] shrink-0">✓</span>') +
+            '<span>' + message + '</span>';
+
+        clearTimeout(window._cartToastTimer);
+        window._cartToastTimer = setTimeout(() => {
+            toast.classList.add('hidden');
+        }, 3000);
+    }
+
+    function animateFlyToCart(sourceBtn, onLanded) {
+        const cartBtn = document.getElementById('navbar-cart-btn');
+        if (!cartBtn || !sourceBtn) {
+            if (onLanded) onLanded();
+            return;
+        }
+
+        const startRect = sourceBtn.getBoundingClientRect();
+        const endRect = cartBtn.getBoundingClientRect();
+
+        const flyer = document.createElement('div');
+        flyer.className = 'fixed z-50 w-10 h-10 rounded-full bg-[#D95D24] text-white shadow-lg flex items-center justify-center pointer-events-none';
+        flyer.innerHTML = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"/></svg>';
+
+        const startX = startRect.left + startRect.width / 2 - 20;
+        const startY = startRect.top + startRect.height / 2 - 20;
+        const deltaX = (endRect.left + endRect.width / 2) - (startRect.left + startRect.width / 2);
+        const deltaY = (endRect.top + endRect.height / 2) - (startRect.top + startRect.height / 2);
+
+        flyer.style.left = startX + 'px';
+        flyer.style.top = startY + 'px';
+        flyer.style.transition = 'transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.65s ease';
+        flyer.style.transform = 'translate(0px, 0px) scale(1)';
+        flyer.style.opacity = '1';
+
+        document.body.appendChild(flyer);
+
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                flyer.style.transform = 'translate(' + deltaX + 'px, ' + deltaY + 'px) scale(0.45)';
+                flyer.style.opacity = '0.25';
+            });
+        });
+
+        setTimeout(() => {
+            flyer.remove();
+            cartBtn.classList.add('scale-125', 'bg-[#D95D24]', 'text-white');
+            setTimeout(() => {
+                cartBtn.classList.remove('scale-125', 'bg-[#D95D24]', 'text-white');
+            }, 220);
+            if (onLanded) onLanded();
+        }, 650);
+    }
+
+    async function handleAddToCart(event, form) {
+        event.preventDefault();
+        const btn = form.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+
+        try {
+            const formData = new FormData(form);
+            const res = await fetch(form.action, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: formData,
+            });
+            const data = await res.json();
+
+            if (!res.ok) {
+                showCartToast(data.message || 'Gagal menambahkan ke keranjang.', true);
+                return false;
+            }
+
+            animateFlyToCart(btn, () => {
+                const badge = document.getElementById('navbar-cart-badge');
+                if (badge && typeof data.cart_count !== 'undefined') {
+                    badge.textContent = data.cart_count;
+                    if (data.cart_count > 0) {
+                        badge.classList.remove('hidden');
+                    } else {
+                        badge.classList.add('hidden');
+                    }
+                }
+                showCartToast(data.message, false);
+            });
+        } catch (err) {
+            form.submit();
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+
+        return false;
+    }
+</script>
+@endif
 @endsection

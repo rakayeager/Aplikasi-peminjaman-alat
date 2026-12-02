@@ -58,6 +58,9 @@ class PeminjamanController extends Controller
         $alat = DB::table('v_inventaris_alat')->where('id_alat', (int) $request->id_alat)->first();
 
         if (! $alat || $alat->stok_tersedia <= 0) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Alat tidak tersedia atau stok habis.'], 422);
+            }
             return back()->with('error', 'Alat tidak tersedia atau stok habis.');
         }
 
@@ -75,13 +78,21 @@ class PeminjamanController extends Controller
 
         // Cek batas total unit (sedang dipinjam/menunggu + di keranjang + yang akan ditambah)
         if (($unitAktif + $unitKeranjang + $qtyToAdd) > $batas) {
-            return back()->with('error', "Gagal: Total barang dipinjam & di keranjang sudah mencapai batas maksimal ({$batas} unit).");
+            $msg = "Gagal: Total barang dipinjam & di keranjang sudah mencapai batas maksimal ({$batas} unit).";
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $msg], 422);
+            }
+            return back()->with('error', $msg);
         }
 
         // Jika barang belum ada di keranjang, cek juga batas jumlah baris transaksi aktif
         if (! isset($keranjang[$idKey])) {
             if (($pinjamAktif + count($keranjang)) >= $batas) {
-                return back()->with('error', "Gagal: Kuota pinjaman aktif & keranjang Anda sudah mencapai batas maksimal ({$batas}).");
+                $msg = "Gagal: Kuota pinjaman aktif & keranjang Anda sudah mencapai batas maksimal ({$batas}).";
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $msg], 422);
+                }
+                return back()->with('error', $msg);
             }
 
             $keranjang[$idKey] = [
@@ -94,7 +105,11 @@ class PeminjamanController extends Controller
         } else {
             $newQty = $keranjang[$idKey]['jumlah'] + $qtyToAdd;
             if ($newQty > (int) $alat->stok_tersedia) {
-                return back()->with('error', "Gagal: Jumlah {$alat->nama_alat} di keranjang melebihi stok tersedia ({$alat->stok_tersedia}).");
+                $msg = "Gagal: Jumlah {$alat->nama_alat} di keranjang melebihi stok tersedia ({$alat->stok_tersedia}).";
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $msg], 422);
+                }
+                return back()->with('error', $msg);
             }
             $keranjang[$idKey]['jumlah'] = $newQty;
             $keranjang[$idKey]['stok_tersedia'] = (int) $alat->stok_tersedia;
@@ -102,7 +117,17 @@ class PeminjamanController extends Controller
 
         session(['keranjang_peminjaman' => $keranjang]);
 
-        return back()->with('success', "{$alat->nama_alat} dimasukkan ke keranjang peminjaman.");
+        $totalCartCount = (int) collect($keranjang)->sum('jumlah');
+        $successMsg = "{$alat->nama_alat} dimasukkan ke keranjang peminjaman.";
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $successMsg,
+                'cart_count' => $totalCartCount,
+            ]);
+        }
+
+        return back()->with('success', $successMsg);
     }
 
     public function hapusKeranjang($idAlat)

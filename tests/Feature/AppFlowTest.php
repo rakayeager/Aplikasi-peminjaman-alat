@@ -42,6 +42,9 @@ class AppFlowTest extends TestCase
             ->assertSee('Cetak Label Produk')
             ->assertSee('ALT-001-U01')
             ->assertSee('ALT-001-U02');
+        $this->get('/laporan')->assertStatus(200)
+            ->assertSee('Laporan & Manajemen Database', false)
+            ->assertSee('Download SQL');
         $this->get('/users')->assertStatus(200)->assertSee('Daftar Pengguna Sistem');
     }
 
@@ -58,9 +61,12 @@ class AppFlowTest extends TestCase
 
         $this->actingAs($siswa)->get('/users')->assertRedirect('/');
         $this->actingAs($siswa)->get('/label')->assertRedirect('/');
+        $this->actingAs($siswa)->get('/laporan')->assertRedirect('/');
 
         $petugas = User::where('username', 'petugas1')->firstOrFail();
         $this->actingAs($petugas)->get('/label')->assertRedirect('/');
+        $this->actingAs($petugas)->get('/laporan')->assertRedirect('/');
+        $this->actingAs($petugas)->get('/laporan/download-sql')->assertRedirect('/');
         $this->actingAs($siswa)->post('/inventaris', [
             'id_kategori' => 1,
             'kode_alat' => 'TST-999',
@@ -299,5 +305,27 @@ class AppFlowTest extends TestCase
         ])->assertSessionHas('error');
 
         $loan->delete();
+    }
+
+    public function test_admin_laporan_filter_download_sql_and_delete_all_validation()
+    {
+        $admin = User::where('username', 'admin')->firstOrFail();
+        $this->actingAs($admin);
+
+        // Filter by date
+        $this->get('/laporan?tgl_mulai=2026-01-01&tgl_selesai=2026-12-31&status=semua')
+            ->assertStatus(200)
+            ->assertSee('Data Laporan Peminjaman');
+
+        // Download SQL dump
+        $res = $this->get('/laporan/download-sql');
+        $res->assertStatus(200);
+        $sqlContent = $res->streamedContent();
+        $this->assertStringContainsString('CREATE TABLE', $sqlContent);
+        $this->assertStringContainsString('peminjaman', $sqlContent);
+
+        // Delete all requires exact confirmation 'HAPUS'
+        $this->post('/laporan/delete-all', ['konfirmasi' => 'SALAH'])
+            ->assertSessionHasErrors('konfirmasi');
     }
 }

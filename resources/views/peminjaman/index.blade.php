@@ -40,9 +40,9 @@
     @endif
 </div>
 
-<div class="grid grid-cols-1 lg:grid-cols-12 gap-6" x-data="{ statusFilter: 'semua' }">
-    <!-- Kolom Kiri: Keranjang & Form Pengajuan Peminjaman -->
-    <div class="lg:col-span-4 space-y-5 h-fit">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start" x-data="{ statusFilter: 'semua' }">
+    <!-- Kolom Kiri: Keranjang & Form Pengajuan Peminjaman (Tetap diam saat scroll) -->
+    <div class="lg:col-span-4 space-y-5 h-fit lg:sticky lg:top-24">
         @if(! $isStaff && ! empty($keranjang))
         <!-- Keranjang Peminjaman Siswa (Multi-Item) -->
         <div class="bg-white p-6 rounded-3xl border-2 border-[#D95D24]/40 shadow-sm">
@@ -104,116 +104,120 @@
         @endif
 
         <!-- Form Pengajuan Peminjaman / Tambah ke Keranjang -->
-        <div class="bg-white p-6 rounded-3xl border border-[#E6E2D8]"
-         x-data='{
-            tools: @json($alatOptions),
-            students: @json($siswaOptions),
-            siswaQuery: "",
-            selectedSiswa: "{{ old('id_user', '') }}",
-            siswaMatchMsg: "",
-            barcodeQuery: "",
-            selectedAlat: "{{ old('id_alat', $alatTersedia->first()->id_alat ?? '') }}",
-            detectedUnit: "{{ old('kode_unit', '') }}",
-            matchedMsg: "",
-            get filteredStudents() {
-                const q = this.siswaQuery.trim().toLowerCase();
-                if (!q) return this.students;
-                return this.students.filter(s =>
-                    s.nama_lengkap.toLowerCase().includes(q) ||
-                    s.username.toLowerCase().includes(q) ||
-                    s.rfid.toLowerCase().includes(q)
-                );
-            },
-            onSiswaSearch() {
-                const q = this.siswaQuery.trim().toLowerCase();
-                if (!q) {
-                    this.siswaMatchMsg = "";
-                    return;
-                }
-                const exact = this.students.find(s =>
-                    (s.rfid && s.rfid.toLowerCase() === q) ||
-                    s.username.toLowerCase() === q
-                );
-                if (exact) {
-                    this.selectedSiswa = exact.id_user;
-                    this.siswaMatchMsg = "Terpilih: " + exact.nama_lengkap + (exact.rfid ? " (RFID)" : "");
-                } else if (this.filteredStudents.length === 1) {
-                    this.selectedSiswa = this.filteredStudents[0].id_user;
-                    this.siswaMatchMsg = "Terpilih: " + this.filteredStudents[0].nama_lengkap;
-                } else if (this.filteredStudents.length > 0) {
-                    this.siswaMatchMsg = this.filteredStudents.length + " siswa cocok";
-                } else {
-                    this.selectedSiswa = "";
-                    this.siswaMatchMsg = "Siswa / RFID tidak ditemukan";
-                }
-            },
-            get currentSiswa() {
-                if (!this.selectedSiswa) return null;
-                return this.students.find(s => s.id_user === this.selectedSiswa) || null;
-            },
-            get filteredTools() {
-                const raw = this.barcodeQuery.trim().toLowerCase();
-                if (!raw) return this.tools;
-                @if($isStaff)
-                const unitMatch = raw.match(/^(.*)-u(\d+)$/i);
-                const q = unitMatch ? unitMatch[1] : raw;
-                return this.tools.filter(t =>
-                    t.barcode.toLowerCase().includes(q) ||
-                    t.kode_alat.toLowerCase().includes(q) ||
-                    t.nama_alat.toLowerCase().includes(raw)
-                );
-                @else
-                return this.tools.filter(t =>
-                    t.nama_alat.toLowerCase().includes(raw)
-                );
-                @endif
-            },
-            onBarcodeInput() {
-                const raw = this.barcodeQuery.trim();
-                const lower = raw.toLowerCase();
-                if (!lower) {
-                    this.detectedUnit = "";
-                    this.matchedMsg = "";
-                    return;
-                }
-                @if($isStaff)
-                const unitMatch = raw.match(/^(.*)-U(\d+)$/i);
-                const baseLower = unitMatch ? unitMatch[1].toLowerCase() : lower;
-                const unitNum = unitMatch ? parseInt(unitMatch[2], 10) : null;
+        <div class="bg-white p-6 rounded-3xl border border-[#E6E2D8]" x-data="peminjamanForm()">
+        <script>
+            function peminjamanForm() {
+                return {
+                    tools: @json($alatOptions),
+                    students: @json($siswaOptions),
+                    isStaff: @json($isStaff),
+                    siswaQuery: "",
+                    selectedSiswa: @json((string) old('id_user', '')),
+                    siswaMatchMsg: "",
+                    barcodeQuery: "",
+                    selectedAlat: @json((string) old('id_alat', $alatTersedia->first()->id_alat ?? '')),
+                    detectedUnit: @json((string) old('kode_unit', '')),
+                    matchedMsg: "",
+                    get filteredStudents() {
+                        const q = this.siswaQuery.trim().toLowerCase();
+                        if (!q) return this.students;
+                        return this.students.filter(s =>
+                            s.nama_lengkap.toLowerCase().includes(q) ||
+                            s.username.toLowerCase().includes(q) ||
+                            s.rfid.toLowerCase().includes(q)
+                        );
+                    },
+                    onSiswaSearch() {
+                        const q = this.siswaQuery.trim().toLowerCase();
+                        if (!q) {
+                            this.siswaMatchMsg = "";
+                            return;
+                        }
+                        const exact = this.students.find(s =>
+                            (s.rfid && s.rfid.toLowerCase() === q) ||
+                            s.username.toLowerCase() === q
+                        );
+                        if (exact) {
+                            this.selectedSiswa = exact.id_user;
+                            this.siswaMatchMsg = "Terpilih: " + exact.nama_lengkap + (exact.rfid ? " (RFID)" : "");
+                        } else if (this.filteredStudents.length === 1) {
+                            this.selectedSiswa = this.filteredStudents[0].id_user;
+                            this.siswaMatchMsg = "Terpilih: " + this.filteredStudents[0].nama_lengkap;
+                        } else if (this.filteredStudents.length > 0) {
+                            this.siswaMatchMsg = this.filteredStudents.length + " siswa cocok";
+                        } else {
+                            this.selectedSiswa = "";
+                            this.siswaMatchMsg = "Siswa / RFID tidak ditemukan";
+                        }
+                    },
+                    get currentSiswa() {
+                        if (!this.selectedSiswa) return null;
+                        return this.students.find(s => s.id_user === this.selectedSiswa) || null;
+                    },
+                    get filteredTools() {
+                        const raw = this.barcodeQuery.trim().toLowerCase();
+                        if (!raw) return this.tools;
+                        if (this.isStaff) {
+                            const unitMatch = raw.match(/^(.*)-u(\d+)$/i);
+                            const q = unitMatch ? unitMatch[1] : raw;
+                            return this.tools.filter(t =>
+                                t.barcode.toLowerCase().includes(q) ||
+                                t.kode_alat.toLowerCase().includes(q) ||
+                                t.nama_alat.toLowerCase().includes(raw)
+                            );
+                        }
+                        return this.tools.filter(t =>
+                            t.nama_alat.toLowerCase().includes(raw)
+                        );
+                    },
+                    onBarcodeInput() {
+                        const raw = this.barcodeQuery.trim();
+                        const lower = raw.toLowerCase();
+                        if (!lower) {
+                            this.detectedUnit = "";
+                            this.matchedMsg = "";
+                            return;
+                        }
+                        if (this.isStaff) {
+                            const unitMatch = raw.match(/^(.*)-U(\d+)$/i);
+                            const baseLower = unitMatch ? unitMatch[1].toLowerCase() : lower;
+                            const unitNum = unitMatch ? parseInt(unitMatch[2], 10) : null;
 
-                const exact = this.tools.find(t =>
-                    t.barcode.toLowerCase() === baseLower || t.kode_alat.toLowerCase() === baseLower
-                );
-                if (exact) {
-                    this.selectedAlat = exact.id_alat;
-                    if (unitNum !== null) {
-                        const baseCode = exact.barcode || exact.kode_alat;
-                        const padded = String(unitNum).padStart(2, '0');
-                        this.detectedUnit = baseCode + '-U' + padded + ' (Unit #' + unitNum + ')';
-                        this.matchedMsg = "Terdeteksi: " + exact.nama_alat + " — Unit #" + unitNum;
-                    } else {
-                        this.detectedUnit = "";
-                        this.matchedMsg = "Ditemukan: " + exact.nama_alat + " (Stok: " + exact.stok_tersedia + ")";
+                            const exact = this.tools.find(t =>
+                                t.barcode.toLowerCase() === baseLower || t.kode_alat.toLowerCase() === baseLower
+                            );
+                            if (exact) {
+                                this.selectedAlat = exact.id_alat;
+                                if (unitNum !== null) {
+                                    const baseCode = exact.barcode || exact.kode_alat;
+                                    const padded = String(unitNum).padStart(2, '0');
+                                    this.detectedUnit = baseCode + '-U' + padded + ' (Unit #' + unitNum + ')';
+                                    this.matchedMsg = "Terdeteksi: " + exact.nama_alat + " — Unit #" + unitNum;
+                                } else {
+                                    this.detectedUnit = "";
+                                    this.matchedMsg = "Ditemukan: " + exact.nama_alat + " (Stok: " + exact.stok_tersedia + ")";
+                                }
+                            } else if (this.filteredTools.length > 0) {
+                                this.selectedAlat = this.filteredTools[0].id_alat;
+                                this.detectedUnit = "";
+                                this.matchedMsg = this.filteredTools.length + " alat cocok";
+                            } else {
+                                this.detectedUnit = "";
+                                this.matchedMsg = "Barcode / alat tidak ditemukan";
+                            }
+                        } else {
+                            this.detectedUnit = "";
+                            if (this.filteredTools.length > 0) {
+                                this.selectedAlat = this.filteredTools[0].id_alat;
+                                this.matchedMsg = this.filteredTools.length + " barang cocok";
+                            } else {
+                                this.matchedMsg = "Nama barang tidak ditemukan";
+                            }
+                        }
                     }
-                } else if (this.filteredTools.length > 0) {
-                    this.selectedAlat = this.filteredTools[0].id_alat;
-                    this.detectedUnit = "";
-                    this.matchedMsg = this.filteredTools.length + " alat cocok";
-                } else {
-                    this.detectedUnit = "";
-                    this.matchedMsg = "Barcode / alat tidak ditemukan";
-                }
-                @else
-                this.detectedUnit = "";
-                if (this.filteredTools.length > 0) {
-                    this.selectedAlat = this.filteredTools[0].id_alat;
-                    this.matchedMsg = this.filteredTools.length + " barang cocok";
-                } else {
-                    this.matchedMsg = "Nama barang tidak ditemukan";
-                }
-                @endif
+                };
             }
-         }'>
+        </script>
         <h2 class="font-bold text-[#111A16] text-base mb-1">Ajukan Peminjaman</h2>
         <p class="text-xs text-[#78756E] mb-4">
             {{ $isStaff ? 'Cari siswa (nama / RFID) lalu cari alat via barcode.' : 'Cari nama barang atau pilih dari daftar yang tersedia.' }}
@@ -363,9 +367,9 @@
         </div>
     </div>
 
-    <!-- Daftar Transaksi Peminjaman -->
-    <div class="lg:col-span-8 bg-white p-6 rounded-3xl border border-[#E6E2D8]">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+    <!-- Daftar Transaksi Peminjaman (Scroll internal hanya di daftar transaksi) -->
+    <div class="lg:col-span-8 bg-white p-6 rounded-3xl border border-[#E6E2D8] flex flex-col">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 shrink-0">
             <div>
                 <h2 class="font-bold text-[#111A16] text-base">Daftar Transaksi Peminjaman</h2>
                 <p class="text-xs text-[#78756E]">Sumber data: <code>v_laporan_peminjaman</code></p>
@@ -381,7 +385,7 @@
             </div>
         </div>
 
-        <div class="space-y-3">
+        <div class="space-y-3 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:pr-2">
             @forelse($peminjaman as $p)
             <div x-show="statusFilter === 'semua' || statusFilter === '{{ $p->status }}'"
                  x-data="{ rejecting: false }"

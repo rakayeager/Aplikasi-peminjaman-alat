@@ -4,6 +4,7 @@ use App\Http\Controllers\AlatController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\KategoriController;
+use App\Http\Controllers\LaporanController;
 use App\Http\Controllers\PeminjamanController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -46,9 +47,15 @@ Route::middleware('auth')->group(function () {
         Route::delete('/kategori/{id}', [KategoriController::class, 'destroy'])->name('kategori.destroy');
     });
 
-    // Manajemen Pengguna & Cetak Label Khusus Admin
+    // Manajemen Pengguna, Cetak Label, & Laporan Khusus Admin
     Route::middleware('role:admin')->group(function () {
         Route::get('/label', [AlatController::class, 'label'])->name('alat.label');
+        Route::get('/laporan', [LaporanController::class, 'index'])->name('laporan.index');
+        Route::get('/laporan/download-sql', [LaporanController::class, 'downloadSql'])->name('laporan.downloadSql');
+        Route::post('/laporan/backup-server', [LaporanController::class, 'backupServer'])->name('laporan.backupServer');
+        Route::get('/laporan/backup/{filename}', [LaporanController::class, 'downloadBackupFile'])->name('laporan.downloadBackupFile');
+        Route::post('/laporan/restore', [LaporanController::class, 'restoreSql'])->name('laporan.restoreSql');
+        Route::post('/laporan/delete-all', [LaporanController::class, 'deleteAll'])->name('laporan.deleteAll');
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
         Route::patch('/users/{id}/rfid', [UserController::class, 'updateRfid'])->name('users.updateRfid');
