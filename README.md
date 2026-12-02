@@ -45,13 +45,13 @@ Pada halaman `/login`, tersedia tombol isi cepat untuk akun demo berikut:
      - *Struk Pengembalian (`dikembalikan`)*: bertajuk **STRUK PENGEMBALIAN ALAT**, memuat detail denda, metode/referensi pembayaran, serta **stempel `SELESAI MEMINJAM`**.
 3. **Katalog & Inventaris (`/inventaris`)**
    - Pencarian & filter kategori alat.
-   - Tambah & Edit alat (termasuk unggah/ganti/hapus **gambar alat** dan **barcode**).
+   - Tambah & Edit alat (termasuk unggah/ganti/hapus **gambar alat**, **barcode**, **stok**, **kondisi**, dan **keterangan**).
    - Update stok inline (dilindungi trigger `trg_alat_bu_cek_stok` agar stok tidak bisa negatif).
    - Kelola kategori alat (tambah & hapus).
 4. **Cetak Label Produk (`/label`)**
    - Halaman khusus cetak label stiker barcode `CODE128` (via JsBarcode).
    - Menghasilkan barcode unik untuk setiap unit fisik (`{BARCODE}-U01`, `{BARCODE}-U02`, dst.).
-   - Mendukung pilih alat tertentu, mode **1 Label / Alat** atau **Sesuai Jumlah Stok**, serta **Cetak / Simpan PDF**.
+   - Mendukung pilih alat tertentu, mode **1 Label / Alat** atau **Sesuai Jumlah Stok**, serta **Cetak / Simpan PDF** dengan tata letak **grid 3 kolom A4 landscape** yang rapi.
 5. **Laporan & Manajemen Database (`/laporan`)**
    - Filter laporan transaksi berdasarkan **Tanggal Mulai**, **Tanggal Selesai**, dan **Status**.
    - **Print / Simpan PDF** dengan format laporan resmi.
