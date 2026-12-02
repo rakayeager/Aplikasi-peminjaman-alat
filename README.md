@@ -1,66 +1,139 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# LabRPL Inventory — Sistem Peminjaman Alat Laboratorium
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Sistem informasi peminjaman dan inventaris alat praktik Laboratorium Rekayasa Perangkat Lunak (RPL) **SMK PGRI 2 Ponorogo** berbasis **Laravel 9** dan **MySQL** (`db_peminjaman_alat`), lengkap dengan integrasi **Stored Procedure**, **Stored Function**, **Trigger**, **View**, **Barcode unik per unit (`CODE128`)**, **Kartu RFID Siswa**, **Keranjang Peminjaman**, serta **Laporan & Backup/Restore SQL**.
 
-## About Laravel
+---
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## 1. Teknologi yang Digunakan
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **Backend**: PHP ^8.0.2, Laravel Framework 9
+- **Database**: MySQL / MariaDB (`db_peminjaman_alat`)
+- **Frontend**: Blade Templates, Tailwind CSS (CDN), Alpine.js (CDN)
+- **Barcode Generator**: JsBarcode (`CODE128`)
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## 2. Akun Uji Cepat (Untuk Penguji)
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+Pada halaman `/login`, tersedia tombol isi cepat untuk akun demo berikut:
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+| Role | Username | Password | Hak Akses Utama |
+| :--- | :--- | :--- | :--- |
+| **Admin** | `admin` | `admin123` | Akses penuh: Dashboard, Peminjaman, Katalog & Inventaris, Cetak Label, Laporan & Backup/Restore SQL, Manajemen Pengguna & RFID |
+| **Petugas** | `petugas1` | `petugas123` | Dashboard, Peminjaman & Pengembalian (scan barcode unit & cari siswa/RFID), Katalog & Inventaris (kelola alat, gambar, stok, kategori) |
+| **Peminjam (Siswa 1)** | `siswa1` | `siswa123` | Dashboard, Katalog & Keranjang (*fly-to-cart*), Peminjaman (cari nama barang & ajukan banyak barang sekaligus) |
+| **Peminjam (Siswa 2)** | `siswa2` | `siswa123` | Sama seperti Siswa 1 |
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains over 2000 video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+> **Catatan Login RFID**: Siswa yang telah didaftarkan kode kartu **RFID**-nya oleh Admin di menu **Pengguna** dapat langsung login melalui tab **Tap Kartu RFID** di `/login` dan otomatis mendapatkan peningkatan batas kuota pinjaman aktif dari **3 unit menjadi 5 unit**.
 
-## Laravel Sponsors
+---
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the Laravel [Patreon page](https://patreon.com/taylorotwell).
+## 3. Fitur Utama Berdasarkan Role
 
-### Premium Partners
+### A. Role Admin (`admin`)
+1. **Dashboard & Log Aktivitas (`/`)**
+   - Kartu KPI real-time (Total Aset Alat, Sedang Dipinjam, Menunggu Persetujuan, Total Kas Denda).
+   - Ringkasan ketersediaan alat dari view `v_inventaris_alat` dan log aktivitas otomatis hasil trigger database.
+2. **Peminjaman & Pengembalian (`/peminjaman`)**
+   - Wajib memilih siswa peminjam (dilengkapi fitur **Cari Siswa / Scan RFID**).
+   - **Cari / Scan Barcode Alat** mendukung barcode umum maupun barcode unik per unit (misal `ALT-001-U02` akan mendeteksi **Laptop Praktik — Unit #2** dan mencegah peminjaman ganda pada unit yang sama).
+   - Persetujuan (`Setujui`), penolakan dengan alasan (`Tolak`), dan pengembalian (`Terima` dengan pilihan tanggal kembali & kondisi alat serta perhitungan denda keterlambatan otomatis `Rp 2.000 / hari / unit`).
+3. **Katalog & Inventaris (`/inventaris`)**
+   - Pencarian & filter kategori alat.
+   - Tambah & Edit alat (termasuk unggah/ganti/hapus **gambar alat** dan **barcode**).
+   - Update stok inline (dilindungi trigger `trg_alat_bu_cek_stok` agar stok tidak bisa negatif).
+   - Kelola kategori alat (tambah & hapus).
+4. **Cetak Label Produk (`/label`)**
+   - Halaman khusus cetak label stiker barcode `CODE128` (via JsBarcode).
+   - Menghasilkan barcode unik untuk setiap unit fisik (`{BARCODE}-U01`, `{BARCODE}-U02`, dst.).
+   - Mendukung pilih alat tertentu, mode **1 Label / Alat** atau **Sesuai Jumlah Stok**, serta **Cetak / Simpan PDF**.
+5. **Laporan & Manajemen Database (`/laporan`)**
+   - Filter laporan transaksi berdasarkan **Tanggal Mulai**, **Tanggal Selesai**, dan **Status**.
+   - **Print / Simpan PDF** dengan format laporan resmi.
+   - **Download SQL** & **Simpan Backup** (`.sql`) di server (`storage/app/backups/`).
+   - **Restore Database** dari file `.sql` upload maupun dari daftar backup server.
+   - **Delete All Data** (dilindungi konfirmasi ketik `HAPUS`; menghapus data transaksi, log, alat, kategori, dan akun non-admin sambil tetap mempertahankan akun admin aktif).
+6. **Manajemen Pengguna & RFID (`/users`)**
+   - Tambah akun pengguna baru (password otomatis di-hash `SHA-256`).
+   - Pasang/ubah/hapus kode kartu **RFID** pada pengguna.
+   - Aktifkan / nonaktifkan status akun (`aktif` / `nonaktif`).
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Cubet Techno Labs](https://cubettech.com)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[Many](https://www.many.co.uk)**
-- **[Webdock, Fast VPS Hosting](https://www.webdock.io/en)**
-- **[DevSquad](https://devsquad.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[OP.GG](https://op.gg)**
-- **[WebReinvent](https://webreinvent.com/?utm_source=laravel&utm_medium=github&utm_campaign=patreon-sponsors)**
-- **[Lendio](https://lendio.com)**
+### B. Role Petugas (`petugas`)
+- Mengakses **Dashboard**, **Peminjaman & Pengembalian** (wajib memilih siswa, cari siswa/RFID, scan barcode unit unik, setujui/tolak/terima pengembalian), dan **Katalog & Inventaris** (tambah/edit alat & gambar, update stok, kelola kategori).
+- Tidak memiliki akses ke halaman **Cetak Label**, **Laporan & Backup/Restore**, dan **Manajemen Pengguna**.
 
-## Contributing
+### C. Role Peminjam / Siswa (`peminjam`)
+- Login menggunakan **Username & Password** atau **Tap Kartu RFID**.
+- Kuota peminjaman aktif: **3 unit** (atau **5 unit** jika memiliki kartu RFID).
+- Di **Katalog & Inventaris (`/inventaris`)**, siswa dapat mencari alat, memfilter kategori, dan menekan **+ Masukkan Keranjang** (dengan animasi *fly-to-cart* menuju ikon keranjang di navbar) tanpa langsung tercatat sebelum dikirim.
+- Di **Peminjaman (`/peminjaman`)**, siswa dapat melihat keranjang, mengatur jumlah unit tiap barang, dan menekan **Kirim Pengajuan** sekaligus (serta mencari barang berdasarkan **Nama Barang**).
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+---
 
-## Code of Conduct
+## 4. Arsitektur Database (`db_peminjaman_alat`)
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+| Kategori | Nama Objek | Keterangan |
+| :--- | :--- | :--- |
+| **Tabel Utama (6)** | `users`, `kategori`, `alat`, `peminjaman`, `pengembalian`, `log_aktivitas` | Ditambah tabel `migrations` bawaan Laravel |
+| **View (2)** | `v_inventaris_alat`, `v_laporan_peminjaman` | Ringkasan stok/aset real-time & laporan gabungan peminjaman |
+| **Stored Function (2)** | `fn_hitung_denda`, `fn_pinjam_aktif` | Hitung denda keterlambatan (`hari * jumlah * 2000`) & hitung transaksi aktif user |
+| **Stored Procedure (4)** | `sp_ajukan_peminjaman`, `sp_setujui_peminjaman`, `sp_tolak_peminjaman`, `sp_proses_pengembalian` | Transaksi pengajuan (validasi kuota 3/5), persetujuan (potong stok atomik), penolakan, dan pengembalian |
+| **Trigger (5)** | `trg_alat_bi_barcode`, `trg_alat_bu_cek_stok`, `trg_peminjaman_ai_log`, `trg_peminjaman_au_log`, `trg_pengembalian_ai` | Auto-isi barcode dari `kode_alat`, cegah stok negatif, catat log aktivitas otomatis, dan pulihkan stok saat pengembalian |
 
-## Security Vulnerabilities
+---
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## 5. Struktur File Penting
 
-## License
+- `routes/web.php` — Definisi seluruh rute aplikasi dengan middleware `guest`, `auth`, dan `role`
+- `app/Http/Middleware/RoleMiddleware.php` — Pembatasan hak akses berdasarkan role (`admin`, `petugas`, `peminjam`)
+- `app/Http/Controllers/` — `AuthController`, `DashboardController`, `AlatController`, `KategoriController`, `PeminjamanController`, `LaporanController`, `UserController`
+- `app/Models/` — `User`, `Kategori`, `Alat`, `Peminjaman`, `Pengembalian`, `LogAktivitas`
+- `resources/views/` — `layouts/app.blade.php`, `auth/login.blade.php`, `dashboard.blade.php`, `alat/index.blade.php`, `alat/label.blade.php`, `peminjaman/index.blade.php`, `laporan/index.blade.php`, `users/index.blade.php`
+- `database/migrations/` & `database/seeders/DatabaseSeeder.php` — Skema tabel, view, function, trigger, stored procedure, dan data awal
+- `tests/Feature/AppFlowTest.php` — Pengujian fitur otomatis untuk seluruh role
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+---
+
+## 6. Cara Instalasi & Menjalankan Aplikasi
+
+1. **Pastikan Apache & MySQL (XAMPP) berjalan**, lalu buat database `db_peminjaman_alat` (jika belum ada).
+2. **Konfigurasi `.env`** (sesuaikan koneksi database):
+   ```env
+   DB_CONNECTION=mysql
+   DB_HOST=127.0.0.1
+   DB_PORT=3306
+   DB_DATABASE=db_peminjaman_alat
+   DB_USERNAME=root
+   DB_PASSWORD=
+   ```
+3. **Install dependensi & generate key** *(jika kloning baru)*:
+   ```bash
+   composer install
+   php artisan key:generate
+   ```
+4. **Jalankan migrasi & seeder** *(jika memulai dari database kosong)*:
+   ```bash
+   php artisan migrate --seed
+   ```
+5. **Jalankan server lokal Laravel**:
+   ```bash
+   php artisan serve
+   ```
+   Buka browser dan akses: `http://127.0.0.1:8000`
+
+---
+
+## 7. Checklist Pengujian untuk Penguji
+
+1. **Trigger Barcode Otomatis**: Login sebagai `admin` / `petugas1` -> buka **Katalog & Inventaris** -> **+ Tambah Alat Baru** dengan mengosongkan kolom **Barcode** -> barcode otomatis terisi sama dengan **Kode Alat**.
+2. **Trigger Cek Stok Negatif**: Pada **Katalog & Inventaris**, ubah stok alat menjadi `-1` -> klik **Stok** -> sistem menolak dengan pesan error dari trigger.
+3. **Upload Gambar Alat**: Klik **Edit** pada salah satu alat -> unggah gambar -> gambar langsung tampil di Katalog dan Dashboard.
+4. **Cetak Label Barcode Unik**: Login sebagai `admin` -> buka **Cetak Label** -> pilih **Sesuai Jumlah Stok** -> setiap unit memiliki barcode unik (`ALT-001-U01`, `ALT-001-U02`, dst.).
+5. **Keranjang Siswa & Batas Kuota**: Login sebagai `siswa1` -> klik **+ Masukkan Keranjang** pada beberapa alat -> perhatikan animasi ikon keranjang terbang ke navbar -> buka ikon keranjang -> kirim semua pengajuan sekaligus.
+6. **RFID Siswa (Kuota 5 & Login RFID)**: Login sebagai `admin` -> buka **Pengguna** -> isi UID RFID pada salah satu siswa -> logout dan coba login di tab **Tap Kartu RFID** -> kuota pinjam siswa menjadi `5`.
+7. **Persetujuan & Denda Pengembalian**: Login sebagai `petugas1` -> setujui pengajuan -> klik **Terima** dengan tanggal kembali melewati tanggal rencana -> sistem menghitung hari keterlambatan & denda otomatis (`Rp 2.000 / hari / unit`) dan mengembalikan stok alat.
+8. **Laporan, Print PDF, & Backup SQL**: Login sebagai `admin` -> buka **Laporan** -> filter tanggal -> uji **Print / Simpan PDF** dan **Download SQL**.
+9. **Pengujian Otomatis (PHPUnit)**:
+   ```bash
+   php artisan test --filter=AppFlowTest
+   ```
