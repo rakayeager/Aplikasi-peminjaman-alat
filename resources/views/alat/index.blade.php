@@ -15,6 +15,7 @@
         barcode: '',
         id_kategori: '',
         nama_alat: '',
+        stok: 0,
         kondisi: 'baik',
         keterangan: '',
         gambar_url: ''
@@ -167,6 +168,7 @@
                             'barcode' => $inv->barcode ?? '',
                             'id_kategori' => $detail ? $detail->id_kategori : '',
                             'nama_alat' => $inv->nama_alat,
+                            'stok' => $inv->stok_tersedia,
                             'kondisi' => $inv->kondisi,
                             'keterangan' => $detail ? ($detail->keterangan ?? '') : '',
                             'gambar_url' => $gambarUrl,
@@ -333,10 +335,14 @@
                     <label class="text-xs font-semibold text-[#585650]">Nama Alat</label>
                     <input type="text" name="nama_alat" x-model="editAlat.nama_alat" required class="w-full bg-[#F7F6F2] border border-[#E6E2D8] rounded-xl px-3.5 py-2.5 mt-1 outline-none focus:border-[#D95D24]">
                 </div>
-                <div class="grid grid-cols-2 gap-3">
+                <div class="grid grid-cols-3 gap-3">
                     <div>
                         <label class="text-xs font-semibold text-[#585650]">Barcode (Opsional)</label>
                         <input type="text" name="barcode" x-model="editAlat.barcode" placeholder="Kosongkan = Kode Alat" class="w-full bg-[#F7F6F2] border border-[#E6E2D8] rounded-xl px-3.5 py-2.5 mt-1 outline-none focus:border-[#D95D24]">
+                    </div>
+                    <div>
+                        <label class="text-xs font-semibold text-[#585650]">Stok Tersedia</label>
+                        <input type="number" name="stok" x-model="editAlat.stok" min="0" required class="w-full bg-[#F7F6F2] border border-[#E6E2D8] rounded-xl px-3.5 py-2.5 mt-1 outline-none focus:border-[#D95D24]">
                     </div>
                     <div>
                         <label class="text-xs font-semibold text-[#585650]">Kondisi</label>

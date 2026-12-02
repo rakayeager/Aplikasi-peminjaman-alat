@@ -4,14 +4,29 @@
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 <style>
     @media print {
+        @page {
+            size: A4 landscape;
+            margin: 10mm;
+        }
         .label-grid {
-            gap: 8px !important;
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 5mm !important;
+            width: 100% !important;
         }
         .label-card {
             break-inside: avoid;
             page-break-inside: avoid;
-            border: 1px dashed #999 !important;
+            border: 1px dashed #64748B !important;
+            border-radius: 10px !important;
+            padding: 8px 10px !important;
             box-shadow: none !important;
+            background-color: #FFFFFF !important;
+        }
+        .label-card .barcode-svg {
+            width: 100% !important;
+            height: auto !important;
+            max-height: 44px !important;
         }
     }
 </style>

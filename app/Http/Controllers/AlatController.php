@@ -65,6 +65,7 @@ class AlatController extends Controller
             'id_kategori' => 'required|integer|exists:kategori,id_kategori',
             'barcode' => 'nullable|string|max:30|unique:alat,barcode,' . $alat->id_alat . ',id_alat',
             'nama_alat' => 'required|string|max:100',
+            'stok' => 'sometimes|integer',
             'kondisi' => 'required|in:baik,rusak ringan,rusak berat',
             'keterangan' => 'nullable|string|max:255',
             'gambar' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
@@ -87,8 +88,12 @@ class AlatController extends Controller
             $validated['gambar'] = $this->saveImage($request->file('gambar'), $alat->kode_alat);
         }
 
-        $alat->update($validated);
-        return back()->with('success', "Data alat {$alat->kode_alat} berhasil diperbarui.");
+        try {
+            $alat->update($validated);
+            return back()->with('success', "Data alat {$alat->kode_alat} berhasil diperbarui.");
+        } catch (QueryException $e) {
+            return back()->with('error', 'Gagal: Stok alat tidak boleh bernilai negatif!');
+        }
     }
 
     public function updateStok(Request $request, $id)

@@ -50,7 +50,13 @@ class DuitkuService
         ];
 
         try {
-            $response = Http::timeout(12)->post($endpoint, $payload);
+            $response = Http::timeout(12)
+                ->withOptions([
+                    'curl' => [
+                        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+                    ],
+                ])
+                ->post($endpoint, $payload);
             $data = $response->json() ?? [];
 
             if ($response->successful() && isset($data['statusCode']) && $data['statusCode'] === '00') {
@@ -87,7 +93,13 @@ class DuitkuService
         $signature = md5($this->merchantCode . $merchantOrderId . $this->apiKey);
 
         try {
-            $response = Http::timeout(10)->post($endpoint, [
+            $response = Http::timeout(10)
+                ->withOptions([
+                    'curl' => [
+                        CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+                    ],
+                ])
+                ->post($endpoint, [
                 'merchantCode' => $this->merchantCode,
                 'merchantOrderId' => $merchantOrderId,
                 'signature' => $signature,
